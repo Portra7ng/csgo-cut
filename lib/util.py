@@ -108,9 +108,21 @@ def pick_video(src, latest=False, min_minutes=5.0):
 
 
 def out_root():
-    """任务/成片的根目录：默认仓库下的 output/，可用 CSGO_OUT 覆盖。"""
+    """任务/成片的根目录。
+
+    优先级：环境变量 CSGO_OUT > 仓库下 config.json 的 out_dir > 仓库下 output/。
+    config.json 不进 git，专门留给本机改路径。
+    """
     env = os.environ.get("CSGO_OUT")
     if env:
         return env
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = os.path.join(repo, "config.json")
+    if os.path.exists(cfg):
+        try:
+            d = json.load(open(cfg, encoding="utf-8"))
+            if d.get("out_dir"):
+                return os.path.expanduser(d["out_dir"])
+        except Exception:
+            pass
     return os.path.join(repo, "output")
