@@ -65,7 +65,7 @@ def resolve_src(job, src, killscan):
     raise SystemExit("找不到素材：%s" % src)
 
 
-def render(job, out_name, encoder="auto", cq=26):
+def render(job, out_name, encoder="auto", cq=26, hwaccel="none"):
     spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
     meta = spec["meta"]
     fps = int(meta.get("fps") or 30)
@@ -87,6 +87,8 @@ def render(job, out_name, encoder="auto", cq=26):
         src = resolve_src(job, sh["src"], killscan)
         t0 = float(sh.get("in") or 0)
         dur = float(sh["dur"])
+        if hwaccel == "cuda":
+            cmd += ["-hwaccel", "cuda"]
         cmd += ["-ss", "%.3f" % t0, "-t", "%.3f" % dur, "-i", src]
         scale = "" if same else "scale=%d:%d:flags=lanczos," % (W, H)
         chains.append("[%d:v]fps=%d,%ssetsar=1,setpts=PTS-STARTPTS[v%d]"

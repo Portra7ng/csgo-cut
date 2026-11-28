@@ -89,7 +89,8 @@ def cmd_cut(a):
     spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
     name = getattr(a, "out", None) or ("%s-%dp%d.mp4" % (
         spec["meta"]["title"], spec["meta"]["height"], spec["meta"]["fps"]))
-    out = render.render(job, name, encoder=a.encoder, cq=a.cq)
+    out = render.render(job, name, encoder=a.encoder, cq=a.cq,
+                        hwaccel=getattr(a, "hwaccel", "none"))
     print("成片:", out)
     return 0
 
@@ -142,6 +143,8 @@ def main(argv=None):
         p.add_argument("--title", help="片名")
         p.add_argument("--fps", type=int, default=30)
         p.add_argument("--encoder", default="auto", choices=["auto", "nvenc", "x264"])
+        p.add_argument("--hwaccel", default="none", choices=["none", "cuda"],
+                       help="用 NVDEC 在显卡上解码（默认 CPU 解码）")
         p.add_argument("--cq", type=int, default=26, help="NVENC 画质，越小越好；x264 用固定 crf 20")
 
     p = sub.add_parser("pro", help="剪职业选手：转播录像 + 选手名")
