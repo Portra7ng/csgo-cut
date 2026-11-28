@@ -9,6 +9,23 @@
 
 两条线共用一套「扫描 → 剪辑单 → ffmpeg 出片」的骨架，只有扫描那一步不同。
 
+## 从下载到成片（最短路径）
+
+你只需要把录像下载下来：
+
+1. 录像丢进任意文件夹（B 站、Twitch、录屏都行）。
+2. 一条命令，`--latest` 自动挑文件夹里最新的那个：
+
+   ```bash
+   python csgo_highlight.py pro "D:/b站download/Download" --latest --player ZywOo
+   ```
+
+3. 成片在 `jobs/<日期>-<视频名>/out/<片名>-1080p30.mp4`，击杀清单在同目录 `recon/kills.md`。
+
+第一次要扫一遍（1 小时素材约 5 分钟）；同一份素材换人重剪加 `--skip-scan`，几十秒出片。
+
+自己录的也一样，只是换个入口：`python csgo_highlight.py self "D:\Recordings\CS2"`。
+
 ## 一、剪职业选手
 
 ```bash

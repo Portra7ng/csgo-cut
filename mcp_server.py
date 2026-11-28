@@ -32,12 +32,14 @@ def _job(src, job):
     return os.path.join(DEFAULT_JOB_ROOT, datetime.date.today().isoformat() + "-" + tag)
 
 
-def _video(src):
-    """src 可以是单个文件，也可以是只装了一个视频的文件夹。"""
+def _video(src, latest=False):
+    """src 可以是单个文件，也可以是只装了一个视频的文件夹；latest 取最新。"""
     if os.path.isfile(src):
         return src
-    vids = sorted(os.path.join(src, f) for f in os.listdir(src)
-                  if f.lower().endswith(VIDEO_EXT))
+    vids = sorted((os.path.join(src, f) for f in os.listdir(src)
+                   if f.lower().endswith(VIDEO_EXT)), key=os.path.getmtime)
+    if latest and vids:
+        return vids[-1]
     if len(vids) == 1:
         return vids[0]
     if not vids:
@@ -54,7 +56,7 @@ def _pro_scan(video, job, a):
 
 
 def tool_pro(a):
-    video = _video(a["src"])
+    video = _video(a["src"], latest=bool(a.get("latest")))
     job = _job(video, a.get("job"))
     for d in ("recon", "out"):
         os.makedirs(os.path.join(job, d), exist_ok=True)
@@ -135,6 +137,8 @@ TOOLS = [
                 "roi": {"type": "string",
                         "description": "击杀提示区域 x,y,w,h（1080p 坐标），默认 1450,88,470,240"},
                 "encoder": {"type": "string", "enum": ["auto", "nvenc", "x264"]},
+                "latest": {"type": "boolean",
+                           "description": "src 是文件夹时，取里面最新的视频（下载完直接剪）"},
                 "no_pov": {"type": "boolean",
                            "description": "不筛视角：导播没给到本人也照剪（默认只剪画面里看得到的）"},
             },
