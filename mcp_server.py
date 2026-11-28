@@ -204,7 +204,7 @@ def main():
         if method == "initialize":
             reply(rid, {"protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "csgo-cut", "version": "2.4.1"}})
+                        "serverInfo": {"name": "csgo-cut", "version": "2.5.0"}})
         elif method == "notifications/initialized":
             continue
         elif method == "tools/list":

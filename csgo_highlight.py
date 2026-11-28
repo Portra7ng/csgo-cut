@@ -90,7 +90,8 @@ def cmd_cut(a):
     name = getattr(a, "out", None) or ("%s-%dp%d.mp4" % (
         spec["meta"]["title"], spec["meta"]["height"], spec["meta"]["fps"]))
     out = render.render(job, name, encoder=a.encoder, cq=a.cq,
-                        hwaccel=getattr(a, "hwaccel", "none"))
+                        hwaccel=getattr(a, "hwaccel", "none"),
+                        transition=not getattr(a, "no_transition", False))
     print("成片:", out)
     return 0
 
@@ -201,6 +202,7 @@ def main(argv=None):
 
     p = sub.add_parser("cut", help="按剪辑单出片")
     p.add_argument("--out")
+    p.add_argument("--no-transition", action="store_true", help="不要转场，硬切")
     common(p)
     p.set_defaults(func=cmd_cut)
 
