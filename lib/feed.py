@@ -221,7 +221,7 @@ def canon(tok, roster):
 
 
 def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
-         maxlen=14.0, death_tail=0.7, death_window=6.0, feed_life=6.0,
+         maxlen=14.0, death_tail=2.0, death_window=6.0, feed_life=6.0,
          video=None, quiet=False, pov=True):
     """算镜头。返回 (clips, kills, deaths, note)。
 

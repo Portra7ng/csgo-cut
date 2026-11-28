@@ -88,7 +88,7 @@ def run(folder, base_job, player, title=None, pre=5.0, post=3.0, join=7.0,
         spec = json.load(open(os.path.join(part, "spec.json"), encoding="utf-8"))
         if width is None:
             width, height, fps = meta["width"], meta["height"], 30
-        all_shots += spec["shots"]
+        all_shots += [dict(sh, match=i) for sh in spec["shots"]]
         if not quiet:
             print("      %d 段 / %d 杀" % (len(clips), n_kill), flush=True)
 

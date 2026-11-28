@@ -65,7 +65,7 @@ def resolve_src(job, src, killscan):
     raise SystemExit("找不到素材：%s" % src)
 
 
-def render(job, out_name, encoder="auto", cq=26, hwaccel="none"):
+def render(job, out_name, encoder="auto", cq=26, hwaccel="none", transition=True):
     spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
     meta = spec["meta"]
     fps = int(meta.get("fps") or 30)
@@ -83,23 +83,54 @@ def render(job, out_name, encoder="auto", cq=26, hwaccel="none"):
     first = util.probe(resolve_src(job, shots[0]["src"], killscan))
     same = (first["width"] == W and first["height"] == H)
     chains = []
+    durs = []
     for i, sh in enumerate(shots):
         src = resolve_src(job, sh["src"], killscan)
         t0 = float(sh.get("in") or 0)
         dur = float(sh["dur"])
+        durs.append(dur)
         if hwaccel == "cuda":
             cmd += ["-hwaccel", "cuda"]
         cmd += ["-ss", "%.3f" % t0, "-t", "%.3f" % dur, "-i", src]
         scale = "" if same else "scale=%d:%d:flags=lanczos," % (W, H)
         chains.append("[%d:v]fps=%d,%ssetsar=1,setpts=PTS-STARTPTS[v%d]"
                       % (i, fps, scale, i))
-        chains.append("[%d:a]aresample=48000,asetpts=PTS-STARTPTS,"
-                      "afade=t=in:st=0:d=0.05,afade=t=out:st=%.3f:d=0.08[a%d]"
-                      % (i, max(0.0, dur - 0.09), i))
+        chains.append("[%d:a]aresample=48000,asetpts=PTS-STARTPTS[a%d]" % (i, i))
+
     n = len(shots)
-    joined = "".join("[v%d][a%d]" % (i, i) for i in range(n))
-    graph = ";".join(chains) + (";%sconcat=n=%d:v=1:a=1[vc][ac];"
-                                "[ac]loudnorm=I=-16:TP=-1.5:LRA=11[ac2]" % (joined, n))
+    if n >= 2 and transition:
+        # 段内交叉溶解；换场（collection 里不同比赛）用淡黑，起章节感
+        vprev, aprev = "v0", "a0"
+        acc = durs[0]
+        for i in range(1, n):
+            prev, cur = shots[i - 1], shots[i]
+            d, kind = 0.35, "fade"
+            if (prev.get("match") is not None and cur.get("match") is not None
+                    and prev["match"] != cur["match"]):
+                d, kind = 0.70, "fadeblack"
+            d = min(d, durs[i - 1] * 0.4, durs[i] * 0.4)
+            off = acc - d
+            chains.append("[%s][v%d]xfade=transition=%s:duration=%.3f:offset=%.3f[vx%d]"
+                          % (vprev, i, kind, d, off, i))
+            chains.append("[%s][a%d]acrossfade=d=%.3f[ax%d]" % (aprev, i, d, i))
+            vprev, aprev = "vx%d" % i, "ax%d" % i
+            acc = acc + durs[i] - d
+        total = acc
+        vpre, apre = vprev, aprev
+    else:
+        joined = "".join("[v%d][a%d]" % (i, i) for i in range(n))
+        chains.append("%sconcat=n=%d:v=1:a=1[vcat][acat]" % (joined, n))
+        total = sum(durs)
+        vpre, apre = "vcat", "acat"
+
+    # 首尾淡入淡出，收得干净
+    fin, fout = 0.30, 0.40
+    chains.append("[%s]fade=t=in:st=0:d=%.2f,fade=t=out:st=%.3f:d=%.2f[vc]"
+                  % (vpre, fin, max(0.0, total - fout), fout))
+    graph = ";".join(chains) + (";[%s]afade=t=in:st=0:d=%.2f,"
+                                "afade=t=out:st=%.3f:d=%.2f,"
+                                "loudnorm=I=-16:TP=-1.5:LRA=11[ac2]"
+                                % (apre, fin, max(0.0, total - fout), fout))
     os.makedirs(os.path.join(job, "out"), exist_ok=True)
     out = os.path.join(job, "out", out_name)
     cmd += ["-filter_complex", graph, "-map", "[vc]", "-map", "[ac2]"]
