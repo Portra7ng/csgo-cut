@@ -369,6 +369,16 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
                       "kill": b["first"], "victims": vs, "why": why})
         prev_end = end
         prev_death = max([prev_death] + [x["t"] for x in deaths if x["t"] < end])
+
+    if ocr is not None:
+        clean = []
+        for c in clips:
+            span = (c["t0"] + 0.8, (c["t0"] + c["t1"]) / 2.0, max(c["t0"] + 1.0, c["t1"] - 0.8))
+            if any(is_replay(video, tt, ocr) for tt in span):
+                replays.append({"first": c["kill"], "replay_clip": True})
+                continue
+            clean.append(c)
+        clips = clean
     me = dict(me, name=player)
     return clips, kills, deaths, me, off_cam
 
@@ -384,7 +394,10 @@ def is_replay(video, t, ocr):
         try:
             r = ocr(p)
             for txt in (r.txts or []):
-                if fuzz.ratio(util.norm(txt), "replay") >= 70:
+                n = util.norm(txt)
+                if not n:
+                    continue
+                if ("replay" in n or n.startswith("rep")) and fuzz.ratio(n, "replay") >= 55:
                     return True
         finally:
             if os.path.exists(p):

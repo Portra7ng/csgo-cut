@@ -1,6 +1,6 @@
 {
   "name": "csgo-cut",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "description": "CS2 击杀集锦：职业选手（转播 OCR，按名字剪）和自己（本人视角红框）两条线，死亡感知收尾。",
   "license": "MIT",
