@@ -31,7 +31,7 @@ if (-not (Test-Path $Src)) { Write-Host "素材目录不存在: $Src" -Foregroun
 
 if (-not $Job) {
     $tag = (Split-Path $Src -Leaf) -replace '[\\/:*?"<>|]', '_'
-    $Job = Join-Path $HERE ("jobs\{0}-{1}" -f (Get-Date -Format 'yyyy-MM-dd'), $tag)
+    $Job = Join-Path $HERE ("output\{0}-{1}" -f (Get-Date -Format 'yyyy-MM-dd'), $tag)
 }
 New-Item -ItemType Directory -Force -Path $Job, (Join-Path $Job 'recon'), (Join-Path $Job 'out') | Out-Null
 

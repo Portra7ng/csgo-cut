@@ -105,3 +105,12 @@ def pick_video(src, latest=False, min_minutes=5.0):
         return good[0]
     raise SystemExit("有 %d 份可剪的录像，用 --latest 取最新的，或直接指定文件：%s"
                      % (len(good), "、".join(os.path.basename(p) for p in good[-6:])))
+
+
+def out_root():
+    """任务/成片的根目录：默认仓库下的 output/，可用 CSGO_OUT 覆盖。"""
+    env = os.environ.get("CSGO_OUT")
+    if env:
+        return env
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(repo, "output")

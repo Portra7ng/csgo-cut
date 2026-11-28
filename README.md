@@ -23,7 +23,9 @@
    文件夹里留着以前剪好的成片也没关系：名字里带「集锦 / 高光 / 混剪 / highlight」
    的直接跳过，短于 `--min-length`（默认 5 分钟）的也跳过，不会拿自己的旧片再剪一遍。
 
-3. 成片在 `jobs/<日期>-<视频名>/out/<片名>-1080p30.mp4`，击杀清单在同目录 `recon/kills.md`。
+3. 成片在 `output/<日期>-<视频名>/out/<片名>-1080p30.mp4`，击杀清单在同目录 `recon/kills.md`。
+   产出默认落在仓库自己的 `output/`（已被 .gitignore 忽略），不会再混进 自动化产线 的 jobs；
+   想换地方就设环境变量 `CSGO_OUT`。
 
 第一次要扫一遍（1 小时素材约 5 分钟）；同一份素材换人重剪加 `--skip-scan`，几十秒出片。
 
@@ -46,8 +48,8 @@ python csgo_highlight.py pro "比赛录像.mp4" --player ZywOo
 - **扫一次，换人秒出**：
 
   ```bash
-  python csgo_highlight.py plan --job jobs/2026-11-28-xxx --player NiKo
-  python csgo_highlight.py cut  --job jobs/2026-11-28-xxx
+  python csgo_highlight.py plan --job output/2026-11-28-xxx --player NiKo
+  python csgo_highlight.py cut  --job output/2026-11-28-xxx
   ```
 
 - **自动剔回放**：转播回放左上角有红底 `REPLAY`，重复的击杀去掉；
@@ -99,7 +101,7 @@ self 线（本人视角）：红框扫描 → 排掉死亡镜头 → 两次击�
 ## 产物
 
 ```
-jobs/<日期>-<素材名>/
+output/<日期>-<素材名>/
   recon/feed_ocr.jsonl   每秒的 OCR 原始结果（pro）
   recon/feed_scan.json   素材信息 + 选手表（pro）
   recon/killscan.json    红框扫描结果（self）

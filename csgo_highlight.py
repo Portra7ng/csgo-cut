@@ -29,7 +29,7 @@ def pick_video(src, latest=False, min_minutes=5.0):
 def default_job(video):
     stem = os.path.splitext(os.path.basename(video))[0]
     tag = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stem)[:60]
-    return os.path.join(HERE, "jobs", "%s-%s" % (date.today().isoformat(), tag))
+    return os.path.join(util.out_root(), "%s-%s" % (date.today().isoformat(), tag))
 
 
 def ensure_dirs(job):

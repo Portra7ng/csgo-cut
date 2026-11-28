@@ -5,3 +5,4 @@ jobs/
 out/
 .work/
 .DS_Store
+output/

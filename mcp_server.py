@@ -19,7 +19,7 @@ if HERE not in sys.path:
 
 from lib import feed, render, util
 
-DEFAULT_JOB_ROOT = os.path.join(HERE, "jobs")
+DEFAULT_JOB_ROOT = util.out_root()
 VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm")
 
 
@@ -181,7 +181,7 @@ def main():
         if method == "initialize":
             reply(rid, {"protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "csgo-cut", "version": "2.1.0"}})
+                        "serverInfo": {"name": "csgo-cut", "version": "2.3.0"}})
         elif method == "notifications/initialized":
             continue
         elif method == "tools/list":
