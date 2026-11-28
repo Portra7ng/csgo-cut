@@ -222,7 +222,7 @@ def canon(tok, roster):
 
 def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
          maxlen=14.0, death_tail=0.7, death_window=6.0, feed_life=6.0,
-         video=None, quiet=False):
+         video=None, quiet=False, pov=True):
     """算镜头。返回 (clips, kills, deaths, note)。
 
     收尾优先级：击杀后 death_window 秒内本人阵亡 → 死亡 + death_tail；
@@ -297,12 +297,37 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
         else:
             bursts.append({"first": k["t"], "last": k["t"], "kills": [k]})
 
-    replays = []
+    replays, off_cam = [], []
     ocr = None
     if video:
         bursts, replays = drop_replays(video, bursts, quiet=quiet)
         from rapidocr import RapidOCR
         ocr = RapidOCR()
+        if pov:
+            cache, keep = {}, []
+            for b in bursts:
+                t = b["first"]
+                who = None
+                for dt in (0.0, -0.7):
+                    who = observed(video, t + dt, ocr, roster, cache)
+                    if who is not None:
+                        break
+                if who != me["name"]:
+                    off_cam.append({"t": t, "who": who})
+                    continue
+                # 视角给他的区间：从切到他开始，到切走/阵亡为止
+                s0, e0 = t, t
+                for _ in range(12):
+                    if observed(video, s0 - 1.0, ocr, roster, cache) != me["name"]:
+                        break
+                    s0 -= 1.0
+                for _ in range(10):
+                    if observed(video, e0 + 1.0, ocr, roster, cache) != me["name"]:
+                        break
+                    e0 += 1.0
+                b["pov_s"], b["pov_e"] = s0, e0
+                keep.append(b)
+            bursts = keep
 
     clips, prev_end, prev_death = [], -1e9, -1e9
     for b in bursts:
@@ -313,6 +338,8 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
             cutting = min(end, d + death_tail)
             if cutting < end:
                 end, why = cutting, "击杀后阵亡"
+        if "pov_e" in b:                      # 视角给他的区间内收尾
+            end = min(end, b["pov_e"] + 0.6, b["first"] + 12.0)
         end = min(end, b["last"] + maxlen)
         if ocr is not None:                   # 收尾别停在导播切走的桌面镜头上
             for _ in range(10):
@@ -320,7 +347,10 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
                     break
                 end -= 0.4
             end = max(end, b["last"] + 0.8)
-        start = max(0.0, b["first"] - pre)
+        base_pre = max(pre, 12.0) if "pov_s" in b else pre
+        start = max(0.0, b["first"] - base_pre)
+        if "pov_s" in b:
+            start = max(start, b["pov_s"] - 0.2)
         start = max(start, prev_end + 0.25, prev_death + 1.0)
         if end - start < 2.5:                 # 杀完立刻死：至少留 2.5 秒
             start = max(0.0, end - 2.5)
@@ -340,7 +370,7 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
         prev_end = end
         prev_death = max([prev_death] + [x["t"] for x in deaths if x["t"] < end])
     me = dict(me, name=player)
-    return clips, kills, deaths, me
+    return clips, kills, deaths, me, off_cam
 
 
 def is_replay(video, t, ocr):
@@ -360,6 +390,41 @@ def is_replay(video, t, ocr):
             if os.path.exists(p):
                 os.remove(p)
     return False
+
+
+OBS_ROI = (850, 1016, 230, 48)      # 屏幕正下方「当前视角选手」血条条的名字区
+
+
+def observed(video, t, ocr, roster, cache=None):
+    """导播现在把视角给了谁。读不出来返回 None（选手特写/桌面镜头）。"""
+    key = round(t, 1)
+    if cache is not None and key in cache:
+        return cache[key]
+    p = os.path.join(tempfile.gettempdir(), "csgo_obs_%d.png" % os.getpid())
+    x, y, w, h = OBS_ROI
+    subprocess.run([util.FFMPEG, "-nostdin", "-v", "error", "-ss", "%.2f" % t,
+                    "-i", video, "-vf", "crop=%d:%d:%d:%d,scale=%d:%d:flags=lanczos"
+                    % (w, h, x, y, w * 4, h * 4), "-frames:v", "1", "-y", p], check=True)
+    name = None
+    try:
+        r = ocr(p)
+        best, score = None, 0.0
+        for tok in (r.txts or []):
+            n = util.norm(tok)
+            if len(n) < 3:
+                continue
+            for it in roster:
+                sc = 100.0 if n == it["norm"] else fuzz.ratio(n, it["norm"])
+                if sc > score:
+                    best, score = it["name"], sc
+        if score >= 70:
+            name = best
+    finally:
+        if os.path.exists(p):
+            os.remove(p)
+    if cache is not None:
+        cache[key] = name
+    return name
 
 
 def is_gameplay(video, t, ocr):
@@ -415,7 +480,7 @@ def write_spec(job, video, clips, title, fps=30, width=1920, height=1080):
     return spec
 
 
-def write_report(job, player, clips, deaths, title):
+def write_report(job, player, clips, deaths, title, off_cam=None):
     total = sum(c["t1"] - c["t0"] for c in clips)
     lines = ["# %s 击杀清单" % player, "",
              "| # | 击杀 | 入点 | 出点 | 时长 | 受害者 | 收尾 |",
@@ -426,6 +491,9 @@ def write_report(job, player, clips, deaths, title):
                         "、".join(c["victims"]), c["why"]))
     lines += ["", "共 %d 段 / %d 杀 / %.1f 秒。" % (len(clips),
               sum(len(c["victims"]) for c in clips), total)]
+    if off_cam:
+        lines += ["", "导播没把视角给他、因此没剪的击杀：%d 处（%s）"
+                  % (len(off_cam), "、".join("%.0fs" % x["t"] for x in off_cam))]
     p = os.path.join(job, "recon", "kills.md")
     open(p, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     return p

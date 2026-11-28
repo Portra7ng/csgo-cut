@@ -2,12 +2,11 @@
 # -*- coding: utf-8 -*-
 """csgo-cut · MCP 工具（stdio 传输，手写 JSON-RPC，零框架依赖）
 
-三个工具：
-  csgo_scan  扫描素材：转播模式 OCR 右上角击杀提示，本人视角模式认红框
-  csgo_plan  由扫描结果生成剪辑单（换选手只跑这一步）
-  csgo_cut   一条龙：扫描 → 剪辑单 → 出片
+两个入口，对应两种活：
+  csgo_pro   剪职业选手——给转播录像 + 选手名，OCR 认右上角击杀提示
+  csgo_self  剪自己的——给本人视角录像，认击杀提示的红框
 
-转播模式只要给 player 名字，任何选手都能剪；不给名字则走本人视角红框模式。
+两个工具都按「扫描 → 剪辑单 → 出片」走，skip_scan=true 可跳过扫描直接换人重剪。
 """
 import json
 import os
@@ -21,18 +20,16 @@ if HERE not in sys.path:
 from lib import feed, render, util
 
 DEFAULT_JOB_ROOT = os.path.join(HERE, "jobs")
+VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm")
 
 
 def _job(src, job):
     import datetime
     if job:
         return job
-    stem = os.path.splitext(os.path.basename(src))[0]
+    stem = os.path.splitext(os.path.basename(os.path.normpath(src)))[0]
     tag = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stem)[:60]
     return os.path.join(DEFAULT_JOB_ROOT, datetime.date.today().isoformat() + "-" + tag)
-
-
-VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm")
 
 
 def _video(src):
@@ -49,140 +46,115 @@ def _video(src):
                      % (len(vids), "、".join(os.path.basename(v) for v in vids[:6])))
 
 
-def _mode(a):
-    mode = a.get("mode") or "auto"
-    if mode == "auto":
-        return "broadcast" if a.get("player") else "pov"
-    return mode
-
-
-def tool_scan(a):
-    src = a["src"]
-    job = _job(src, a.get("job"))
-    for d in ("recon", "out"):
-        os.makedirs(os.path.join(job, d), exist_ok=True)
-    if _mode(a) == "pov":
-        from lib import killscan
-        killscan.main(src, job)
-        return "本人视角扫描完成：%s" % job
-    src = _video(src)
+def _pro_scan(video, job, a):
     roi = a.get("roi")
     roi = tuple(int(x) for x in roi.split(",")) if roi else feed.ROI
-    meta = feed.scan(src, job, roi=roi, fps=float(a.get("scan_fps") or 1.0))
-    names = "，".join("%s×%d" % (r["name"], r["count"]) for r in meta["roster"][:12])
-    return ("转播扫描完成：%s\n识别到的选手：%s\n换人重剪不用重扫，直接 csgo_plan。"
-            % (job, names))
+    meta = feed.scan(video, job, roi=roi, fps=float(a.get("scan_fps") or 1.0))
+    return meta
 
 
-def tool_plan(a):
-    job = a["job"]
-    meta_path = os.path.join(job, "recon", "feed_scan.json")
-    if not os.path.exists(meta_path):
-        return "这个任务目录还没做转播扫描（缺 recon/feed_scan.json）。"
-    meta = json.load(open(meta_path, encoding="utf-8"))
+def tool_pro(a):
+    video = _video(a["src"])
+    job = _job(video, a.get("job"))
+    for d in ("recon", "out"):
+        os.makedirs(os.path.join(job, d), exist_ok=True)
+    player = (a.get("player") or "").strip()
+    if not player:
+        return "剪职业选手要给 player 名字，比如 ZywOo / NiKo / m0NESY。"
+
+    if a.get("skip_scan"):
+        meta_path = os.path.join(job, "recon", "feed_scan.json")
+        if not os.path.exists(meta_path):
+            return "这个任务目录还没有扫描结果，去掉 skip_scan 先扫一遍。"
+        meta = json.load(open(meta_path, encoding="utf-8"))
+    else:
+        meta = _pro_scan(video, job, a)
+
     rows = feed.load_rows(job)
-    clips, kills, deaths, me = feed.plan(
-        rows, a["player"], meta.get("roster"),
+    clips, kills, deaths, me, off_cam = feed.plan(
+        rows, player, meta.get("roster"),
         pre=float(a.get("pre") or 5.0), post=float(a.get("post") or 3.0),
         join=float(a.get("join") or 7.0), maxlen=float(a.get("maxlen") or 14.0),
-        video=meta.get("video"))
+        video=meta.get("video"), pov=not a.get("no_pov"))
     if not clips:
         return "没找到 %s 的击杀。这份素材里出现过：%s" % (
-            a["player"], "，".join(r["name"] for r in meta["roster"][:12]))
+            player, "，".join(r["name"] for r in meta["roster"][:12]))
+
     title = a.get("title") or "%s 击杀集锦" % me["name"]
-    feed.write_spec(job, meta["video"], clips, title, fps=int(a.get("fps") or 30),
+    feed.write_spec(job, meta["video"], clips, title, fps=30,
                     width=meta["width"], height=meta["height"])
-    feed.write_report(job, me["name"], clips, deaths, title)
+    feed.write_report(job, me["name"], clips, deaths, title, off_cam)
+    name = "%s-%dp30.mp4" % (title, meta["height"])
+    out = render.render(job, name, encoder=a.get("encoder") or "auto")
     total = sum(c["t1"] - c["t0"] for c in clips)
-    lines = ["%s：%d 段 / %d 杀 / %.1f 秒" % (title, len(clips),
-             sum(len(c["victims"]) for c in clips), total)]
-    for i, c in enumerate(clips, 1):
-        lines.append("S%02d %.1f-%.1fs %.1fs %s [%s]" % (
-            i, c["t0"], c["t1"], c["t1"] - c["t0"], "、".join(c["victims"]) or "?", c["why"]))
-    return "\n".join(lines)
+    msg = "%s：%d 段 / %d 杀 / %.1f 秒 → %s" % (
+        title, len(clips), sum(len(c["victims"]) for c in clips), total, out)
+    if off_cam:
+        msg += "\n（导播没给到他的视角，丢掉 %d 处）" % len(off_cam)
+    return msg
 
 
-def tool_cut(a):
+def tool_self(a):
     src = a["src"]
     job = _job(src, a.get("job"))
     for d in ("recon", "out"):
         os.makedirs(os.path.join(job, d), exist_ok=True)
-    if _mode(a) == "pov":
-        from lib import killscan, plan as povplan
-        if not a.get("skip_scan"):
-            killscan.main(src, job)
-        povplan.main(job, int(a.get("fps") or 30), 1280, 960,
-                     a.get("title") or "击杀集锦")
-    else:
-        if not a.get("player"):
-            return "转播模式要指定 player（选手名）。"
-        src = _video(src)
-        if not a.get("skip_scan"):
-            scan_out = tool_scan(a)
-        else:
-            scan_out = "（沿用已有扫描）"
-        plan_out = tool_plan(a)
-        if plan_out.startswith("没找到"):
-            return scan_out + "\n" + plan_out
-    spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
-    name = "%s-%dp%d.mp4" % (spec["meta"]["title"], spec["meta"]["height"],
-                             spec["meta"]["fps"])
+    from lib import killscan, plan as povplan
+    if not a.get("skip_scan"):
+        killscan.main(src, job)
+    fps = int(a.get("fps") or 60)
+    w = int(a.get("width") or 1280)
+    h = int(a.get("height") or 960)
+    title = a.get("title") or "我的击杀集锦"
+    povplan.main(job, fps, w, h, title)
+    name = "%s-%dp%d.mp4" % (title, h, fps)
     out = render.render(job, name, encoder=a.get("encoder") or "auto")
     return "成片：%s" % out
 
 
 TOOLS = [
     {
-        "name": "csgo_scan",
-        "description": "扫描素材。给 player 走转播模式：OCR 右上角击杀提示，把整份录像里的击杀都记下来"
-                       "（换选手不用重扫）。不给 player 走本人视角模式：认击杀提示红框。",
+        "name": "csgo_pro",
+        "description": "剪职业选手的击杀：给赛事转播录像 + 选手名，OCR 读右上角击杀提示，"
+                       "自动认出素材里出现过的所有选手；只剪导播把视角给到他的那几枪"
+                       "（读屏幕正下方的观战选手名），杀完很快阵亡时在死亡处收尾，"
+                       "并剔除转播回放。同一份素材换人重剪传 skip_scan=true，不用重扫。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "src": {"type": "string", "description": "录像文件或文件夹"},
+                "src": {"type": "string", "description": "转播录像文件，或只装了一个视频的文件夹"},
+                "player": {"type": "string", "description": "选手名，比如 ZywOo / NiKo / m0NESY"},
                 "job": {"type": "string", "description": "任务目录（可选）"},
-                "player": {"type": "string", "description": "选手名，比如 ZywOo / NiKo；给了就是转播模式"},
-                "mode": {"type": "string", "enum": ["auto", "broadcast", "pov"]},
-                "roi": {"type": "string", "description": "击杀提示区域 x,y,w,h（1080p 坐标），默认 1450,88,470,240"},
-                "scan_fps": {"type": "number", "description": "每秒抽几帧，默认 1"},
-            },
-            "required": ["src"],
-        },
-    },
-    {
-        "name": "csgo_plan",
-        "description": "由已有扫描结果生成剪辑单 spec.json。转播模式下换选手只跑这一步，"
-                       "死亡感知：杀完很快阵亡就在死亡处收尾，不会干放。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "job": {"type": "string", "description": "任务目录"},
-                "player": {"type": "string", "description": "选手名"},
                 "title": {"type": "string", "description": "片名"},
-                "fps": {"type": "integer", "description": "输出帧率，默认 30"},
+                "skip_scan": {"type": "boolean", "description": "沿用已有扫描结果（换人重剪时用）"},
                 "pre": {"type": "number", "description": "击杀前留几秒，默认 5"},
                 "post": {"type": "number", "description": "没阵亡时击杀后留几秒，默认 3"},
                 "join": {"type": "number", "description": "多近的两次击杀并成一段，默认 7"},
                 "maxlen": {"type": "number", "description": "单段最长秒数，默认 14"},
+                "scan_fps": {"type": "number", "description": "扫描时每秒抽几帧，默认 1"},
+                "roi": {"type": "string",
+                        "description": "击杀提示区域 x,y,w,h（1080p 坐标），默认 1450,88,470,240"},
+                "encoder": {"type": "string", "enum": ["auto", "nvenc", "x264"]},
+                "no_pov": {"type": "boolean",
+                           "description": "不筛视角：导播没给到本人也照剪（默认只剪画面里看得到的）"},
             },
-            "required": ["job", "player"],
+            "required": ["src", "player"],
         },
     },
     {
-        "name": "csgo_cut",
-        "description": "一条龙：扫描 → 剪辑单 → 出片。给 player 就是「剪某人的击杀」（转播 OCR），"
-                       "不给就是「剪我自己的击杀」（本人视角红框）。",
+        "name": "csgo_self",
+        "description": "剪自己的击杀：给本人视角的录像（录屏/回放），认击杀提示的红框，不需要选手名。"
+                       "会按提示条自动切片、排掉死亡镜头、合并连杀。默认输出 4:3 1280x960。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "src": {"type": "string", "description": "录像文件或文件夹"},
-                "player": {"type": "string", "description": "选手名"},
+                "src": {"type": "string", "description": "录像文件，或装满录像的文件夹"},
                 "job": {"type": "string", "description": "任务目录（可选）"},
-                "title": {"type": "string", "description": "片名"},
-                "mode": {"type": "string", "enum": ["auto", "broadcast", "pov"]},
-                "skip_scan": {"type": "boolean", "description": "沿用已有扫描结果"},
-                "pre": {"type": "number"},
-                "post": {"type": "number"},
+                "title": {"type": "string", "description": "片名，默认「我的击杀集锦」"},
+                "skip_scan": {"type": "boolean", "description": "沿用已有红框扫描结果"},
+                "fps": {"type": "integer", "description": "输出帧率，默认 60"},
+                "width": {"type": "integer", "description": "输出宽，默认 1280"},
+                "height": {"type": "integer", "description": "输出高，默认 960"},
                 "encoder": {"type": "string", "enum": ["auto", "nvenc", "x264"]},
             },
             "required": ["src"],
@@ -190,7 +162,7 @@ TOOLS = [
     },
 ]
 
-HANDLERS = {"csgo_scan": tool_scan, "csgo_plan": tool_plan, "csgo_cut": tool_cut}
+HANDLERS = {"csgo_pro": tool_pro, "csgo_self": tool_self}
 
 
 def reply(rid, result):
@@ -213,7 +185,7 @@ def main():
         if method == "initialize":
             reply(rid, {"protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "csgo-cut", "version": "2.0.0"}})
+                        "serverInfo": {"name": "csgo-cut", "version": "2.1.0"}})
         elif method == "notifications/initialized":
             continue
         elif method == "tools/list":

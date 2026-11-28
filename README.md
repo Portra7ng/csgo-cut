@@ -1,57 +1,101 @@
-# CS2 击杀集锦 · OCR 版
+# CS2 击杀集锦
 
-把一场 CS2 **赛事转播**录像，剪成**指定选手**的击杀集锦。不认红框，直接读右上角击杀提示里的字。
+一个项目，两条线：
 
-```
-转播录像 ──► 区域裁切 ──► OCR ──► 谁杀了谁 ──► 剪辑单 ──► ffmpeg 出片
-```
+| 剪谁 | 素材 | 怎么认 | 命令 |
+|---|---|---|---|
+| **职业选手** | 赛事转播录像 | OCR 读右上角击杀提示，按名字筛 | `pro --player ZywOo` |
+| **自己** | 本人视角录屏 | 认击杀提示的红框（不需要名字） | `self` |
 
-- **任意选手**：画面里出现过的人都会进选手表，说个名字就能剪（`--player NiKo`）。
-- **不干放**：杀完人之后如果几秒内就阵亡，片子在死亡那一刻收，而不是硬放 4 秒。
-- **扫一次，换人秒出**：OCR 结果落盘，换选手只重算剪辑单，不用再扫 5 分钟。
-- **回放自动剔**：转播回放左上角有 `REPLAY` 标，重复击杀自动去掉。
-- **本人视角也能用**：POV 录像（击杀提示带红框）走另一条路，不需要选手名。
+两条线共用一套「扫描 → 剪辑单 → ffmpeg 出片」的骨架，只有扫描那一步不同。
 
-## 快速开始
-
-依赖：Python 3.10+、ffmpeg、`pip install -r requirements.txt`（rapidocr / numpy / pillow）。
+## 一、剪职业选手
 
 ```bash
-python csgo_highlight.py run "比赛录像.mp4" --player ZywOo
+pip install -r requirements.txt          # rapidocr / numpy / pillow
+python csgo_highlight.py pro "比赛录像.mp4" --player ZywOo
 ```
 
-产物在 `jobs/<日期>-<录像名>/`：
+- **任意选手**：扫描时会把画面里出现过的名字聚成选手表（`Zyw0o / ZYWOO / zywoo` 归一个人），
+  说个名字就能剪；名字被 OCR 粘在一起（`apEXkarrigan`）也会从右边反查拆开。
+- **只认击杀者**：一行提示里最左边那个名字才是击杀者，`+` 后面是助攻——
+  他助攻、他被杀，都不会算成他的击杀。
+- **只剪画面里看得到的**：读屏幕正下方「当前观战视角」的选手名。导播没把视角给他，
+  这一枪在画面上根本看不到，直接不剪；给到了，就从他出现在镜头里的那一刻剪到死亡/切走。
+  所以不再需要固定「前几秒后几秒」——`--no-pov` 可以关掉这个筛选。
+- **扫一次，换人秒出**：
 
-```
-recon/feed_ocr.jsonl   每一秒的 OCR 原始结果
-recon/feed_scan.json   素材信息 + 识别到的选手表
-recon/kills.md         击杀清单（含每段的收尾原因）
-spec.json              剪辑单
-out/<片名>-1080p30.mp4 成片
-```
+  ```bash
+  python csgo_highlight.py plan --job jobs/2026-11-28-xxx --player NiKo
+  python csgo_highlight.py cut  --job jobs/2026-11-28-xxx
+  ```
 
-换个人剪，不用重扫：
+- **自动剔回放**：转播回放左上角有红底 `REPLAY`，重复的击杀去掉；
+  但如果某个击杀只在回放里出现过（实时那下没认出来），会保留回放版本。
+
+### 为什么能认出来
+
+击杀提示是一行：`击杀者 + 助攻 … 武器图标 … 受害者`，受害者名字右对齐贴边。
+三个判据一起用，杂字进不来：
+
+1. **几何**：受害者右边界在 x≈445，整行从 x≥110 开始。屏幕中央的路人文字、台标都过不了。
+2. **位置**：只取最左边那一段的第一个词。
+3. **选手表**：出现次数够多的名字聚成一类，OCR 的变体自动归一。
+
+## 二、剪自己的
+
+本人视角录像（Radeon Relive、OBS 录屏、比赛回放都行），击杀提示那一行会被红框框住：
 
 ```bash
-python csgo_highlight.py plan --job "jobs/2026-11-28-xxx" --player NiKo
-python csgo_highlight.py cut  --job "jobs/2026-11-28-xxx"
+python csgo_highlight.py self "D:\Recordings\Counter-Strike 2"
+python csgo_highlight.py self "单场录像.mp4" --title "今天的五杀"
 ```
 
-本人视角素材（没有转播 HUD）：
+- **红框**：只认「够长的水平红色细线」，缩放按素材分辨率等比，细线不会被缩没。
+- **褪色**：击杀提示红框在「我死了」时也会出现，靠死亡镜头的去饱和（掉 35% 以上）把死亡镜头排掉。
+- **合枪**：两次击杀间隔 < 2.6 秒并成一个镜头，双杀不会被切开。
+- 默认输出 4:3 1280x960 @60fps（CS 原生视野），`--width/--height/--fps` 可改。
 
-```bash
-python csgo_highlight.py run "我的录像" --mode pov
+## 剪辑规则
+
+pro 线（转播）：
+
+1. **先筛视角**：击杀那一刻画面正下方不是他 → 整段不要（`--no-pov` 可关）。
+2. **入点**：视角切到他的那一刻，最多往前 12 秒。
+3. **出点**：他阵亡就收在死亡 + 0.7 秒，没死就收在最后一杀 + 3 秒；都不超过视角切走和单段 14 秒。
+4. 两段不重叠；开头/结尾如果落在导播桌面或选手特写上，自动挪回比赛画面。
+
+self 线（本人视角）：红框扫描 → 排掉死亡镜头 → 两次击杀间隔 < 2.6 秒并成一段。
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `--pre` | 5.0 | 视角没识别到时的兜底前留（pro） |
+| `--post` | 3.0 | 没死时击杀后留几秒（pro） |
+| `--join` | 7.0 | 多近的两次击杀并成一段（pro） |
+| `--maxlen` | 14.0 | 单段最长秒数（pro） |
+
+## 产物
+
+```
+jobs/<日期>-<素材名>/
+  recon/feed_ocr.jsonl   每秒的 OCR 原始结果（pro）
+  recon/feed_scan.json   素材信息 + 选手表（pro）
+  recon/killscan.json    红框扫描结果（self）
+  recon/kills.md         击杀清单（含每段收尾原因）
+  spec.json              剪辑单
+  out/<片名>-<高>p<帧率>.mp4
 ```
 
 ## 作为 DSH 插件
 
-`bundle/` 是一个 DeepSeek Harness 的 MCP bundle。安装后对助手说「把这场录像里 ZywOo 的击杀剪出来」，它会调用：
+`bundle/` 是一个 DeepSeek Harness 的 MCP bundle，装好后有两个工具：
 
-| 工具 | 作用 |
+| 工具 | 用途 |
 |---|---|
-| `csgo_scan` | 扫描素材：给 `player` 走转播 OCR，不给走 POV 红框 |
-| `csgo_plan` | 由扫描结果出剪辑单（换选手只跑这一步） |
-| `csgo_cut` | 一条龙：扫描 → 剪辑单 → 出片 |
+| `csgo_pro` | 转播录像 + 选手名。`skip_scan=true` 换人重剪 |
+| `csgo_self` | 本人视角录像，不需要名字 |
+
+对助手说「把这场录像里 ZywOo 的击杀剪出来」或「把我今天的击杀剪成集锦」即可。
 
 安装前改 `bundle/cordis.patch.yml` 里这两行，指向你 clone 的位置：
 
@@ -60,77 +104,53 @@ command: 'D:\Miniconda3\python.exe'
 args:    - '<你的路径>/mcp_server.py'
 ```
 
-然后在 DSH 里 `install_bundle` 指向 `bundle/` 目录。
-
-## 它怎么认人
-
-击杀提示是一行：`击杀者 + 助攻 … 武器图标 … 受害者`，击杀者在最左边，受害者名字右对齐贴边。
-三个判据一起用，噪字基本进不来：
-
-1. **几何**：受害者的右边界在 x≈445，整行从 x≥110 开始。屏幕中央的路人文字、台标都过不了。
-2. **位置**：只认最左边那一段的第一个词——`+` 后面是助攻，所以「他助攻」「他被杀」都不会算成他的击杀。
-3. **选手表**：整份录像里出现次数够多的名字自动聚类成选手表，`Zyw0o / ZYWOO / zywoo` 都归到同一个人。
-   被 OCR 粘在一起的名字（`apEXkarrigan`）从右边反查选手表拆开。
-
-## 剪辑规则
-
-| 参数 | 默认 | 含义 |
-|---|---|---|
-| `--pre` | 5.0 | 击杀前留几秒 |
-| `--post` | 3.0 | **没死**时击杀后留几秒 |
-| `--join` | 7.0 | 多近的两次击杀并成一段（连杀） |
-| `--maxlen` | 14.0 | 单段最长秒数 |
-
-收尾优先级：
-
-1. 击杀后 6 秒内本人阵亡 → 在死亡 + 0.7 秒收；
-2. 否则 → 最后一杀 + `--post`；
-3. 两种情况都不超过 `--maxlen`，且两段之间不会重叠（会从上一段结束处接着开）。
+然后在 DSH 里安装 `bundle/` 目录。
 
 ## 换一个 HUD
 
-默认区域按 BLAST 这一版 1080p 转播调的：`x=1450 y=88 w=470 h=240`，第一行 y≈94-134，行距 44px。
+转播 HUD 默认按 BLAST 1080p 调的：`x=1450 y=88 w=470 h=240`，第一行 y≈94-134，行距 44px。
 `y=88` 是有讲究的——右上角 y15-84 是台标（Lomz / REFRAG），从 88 起裁正好躲开。
-
-换台就改这四个数，其它不用动：
+换台改这四个数：
 
 ```bash
-python csgo_highlight.py scan "录像.mp4" --roi 1450,88,470,240
+python csgo_highlight.py pro "录像.mp4" --player ZywOo --roi 1450,88,470,240
 ```
+
+分辨率按 1080p 等比缩放，其它分辨率一般也能用。
 
 ## 目录
 
 ```
-csgo_highlight.py   CLI
+csgo_highlight.py   CLI：pro / self / scan / plan / cut
 mcp_server.py       MCP 工具（stdio JSON-RPC）
-lib/feed.py         转播 OCR 扫描 + 选手表 + 剪辑单
+lib/feed.py         转播 OCR 扫描 + 选手表 + 剪辑单（pro）
+lib/killscan.py     本人视角红框扫描（self）
+lib/plan.py         红框剪辑单（self）
 lib/render.py       剪辑单 → 成片（NVENC 优先，自动退回 x264）
-lib/killscan.py     本人视角红框扫描（POV）
-lib/plan.py         POV 剪辑单
 lib/util.py         ffmpeg 定位、探测、名字归一化
 bundle/             DSH 插件包
+csgo-cut.ps1        旧的一键脚本（等价于 self）
 ```
 
 ## 已知限制
 
-- 转播画面里看不到的击杀（导播没切过去）只能剪到提示条出现的那一刻，这是素材本身的问题。
-- 换台标位置/分辨率需要改 ROI；分辨率按 1080p 等比缩放，其它分辨率一般也能用。
-- OCR 偶尔会把名字读错，选手表聚类能救大部分；实在漏了可以手改 `spec.json` 再 `cut`。
-- 导播切到选手特写/桌面时，击杀提示不在画面里，那一杀就录不到——成片里的击杀数可能比计分板少 1 个。
+- 导播没把视角给到目标选手时，那一枪在画面上看不到，会被整段丢掉——成片里的击杀数常常只有计分板的一半。
+- 导播切到选手特写/桌面时，击杀提示不在画面里，那一杀也录不到。
+- 换台标位置/分辨率需要改 ROI。
+- OCR 偶尔读错名字，选手表聚类能救大部分；实在漏了可以手改 `spec.json` 再 `cut`。
+- self 线只认本人视角的红框：观战队友的击杀、别人的击杀不会进片。
 - 没有 NVENC 会自动用 x264，慢一些但能出片。
 
 ## English
 
-Cut a CS2 broadcast VOD into one player's kill highlights. It OCRs the top-right kill feed,
-auto-discovers the player roster, drops broadcast replays, and ends each clip at the player's
-death instead of a fixed tail.
+Two ways to cut CS2 kill highlights:
 
-```bash
-pip install -r requirements.txt
-python csgo_highlight.py run match.mp4 --player ZywOo
-python csgo_highlight.py plan --job jobs/xxx --player NiKo   # same scan, other player
-python csgo_highlight.py cut  --job jobs/xxx
-```
+- **Pro players** — `python csgo_highlight.py pro match.mp4 --player ZywOo`: OCRs the broadcast
+  kill feed, auto-discovers the roster, drops replays, ends each clip at the player's death.
+- **Your own** — `python csgo_highlight.py self recordings/`: detects the red kill-notification box
+  in first-person footage, skips death cams, merges multi-kills.
+
+Both share the same scan → plan → ffmpeg pipeline. `requirements.txt` and ffmpeg are all you need.
 
 ## License
 

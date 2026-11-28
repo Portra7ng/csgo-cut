@@ -84,13 +84,22 @@ def segments(scores, thr=2):
     return out
 
 
+EXT = (".mp4", ".mkv", ".mov")
+
+
 def main(src, job):
+    """src 可以是装满录像的文件夹，也可以是单个文件。"""
     recon = os.path.join(job, "recon")
     os.makedirs(recon, exist_ok=True)
-    files = sorted(f for f in os.listdir(src) if f.lower().endswith((".mp4", ".mkv", ".mov")))
+    if os.path.isfile(src):
+        root = os.path.dirname(os.path.abspath(src))
+        files = [os.path.basename(src)]
+    else:
+        root = src
+        files = sorted(f for f in os.listdir(src) if f.lower().endswith(EXT))
     rows = []
     for i, f in enumerate(files, 1):
-        p = os.path.join(src, f)
+        p = os.path.join(root, f)
         w, h = probe_size(p)
         segs = segments(scan(p, w, h))
         rows.append({"file": f, "src": p, "w": w, "h": h, "segments": segs})

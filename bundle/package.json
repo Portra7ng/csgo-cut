@@ -1,15 +1,22 @@
 {
   "name": "csgo-cut",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "CS2 击杀集锦：读赛事转播右上角的击杀提示（OCR），按选手剪出击杀，死亡感知收尾；也支持本人视角红框素材。",
+  "description": "CS2 击杀集锦：职业选手（转播 OCR，按名字剪）和自己（本人视角红框）两条线，死亡感知收尾。",
   "license": "MIT",
   "type": "module",
   "files": [
     "cordis.patch.yml",
     "locale/*.json"
   ],
-  "keywords": ["cs2", "counter-strike", "highlight", "ocr", "ffmpeg", "dsh-plugin"],
+  "keywords": [
+    "cs2",
+    "counter-strike",
+    "highlight",
+    "ocr",
+    "ffmpeg",
+    "dsh-plugin"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
