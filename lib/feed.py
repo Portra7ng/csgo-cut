@@ -333,13 +333,13 @@ def plan(rows, player, roster=None, pre=5.0, post=3.0, join=7.0,
     for b in bursts:
         d = next((x["t"] for x in deaths
                   if b["last"] < x["t"] <= b["last"] + death_window), None)
+        # 统一节奏：最后一杀后至少停 post 秒（默认 3）；他若在这个窗口里阵亡，
+        # 就顺延到死亡 + death_tail（默认 2）。这样每段尾巴看起来差不多长。
         end, why = b["last"] + post, "存活"
-        if d is not None:                     # 杀完很快就被换掉：死的那一刻就收
-            cutting = min(end, d + death_tail)
-            if cutting < end:
-                end, why = cutting, "击杀后阵亡"
-        if "pov_e" in b:                      # 视角给他的区间内收尾
-            end = min(end, b["pov_e"] + 0.6, b["first"] + 12.0)
+        if d is not None and d <= b["last"] + post:
+            end, why = max(end, d + death_tail), "击杀后阵亡"
+        if "pov_e" in b:                      # 镜头切走了也允许再撑 2.5 秒
+            end = min(end, b["pov_e"] + 2.5, b["first"] + 12.0)
         end = min(end, b["last"] + maxlen)
         if ocr is not None:                   # 收尾别停在导播切走的桌面镜头上
             for _ in range(10):
