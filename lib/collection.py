@@ -113,9 +113,16 @@ def run(folder, base_job, player, title=None, pre=5.0, post=3.0, join=7.0,
 
     name = "%s-%dp%d.mp4" % (title, height, fps)
     out = render.render(base_job, name, encoder=encoder)
-    return {"out": out, "clips": len(shots), "seconds": total, "summary": summary}
+    real = util.probe(out)["duration"] or total
+    return {"out": out, "clips": len(shots), "seconds": real, "summary": summary}
 
 
 def default_job(player):
+    """默认任务目录：已有同名合集就复用（跨天重出不会重扫），否则按日期新建。"""
+    root = util.out_root()
+    existing = sorted(glob.glob(os.path.join(root, "*%s合集" % player)),
+                      key=os.path.getmtime)
+    if existing:
+        return existing[-1]
     stamp = date.today().isoformat()
-    return os.path.join(util.out_root(), "%s-%s合集" % (stamp, player))
+    return os.path.join(root, "%s-%s合集" % (stamp, player))
