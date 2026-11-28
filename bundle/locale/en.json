@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CS2 Kill Highlights",
+    "description": "Cuts a CS2 broadcast recording into one player's kill highlights. Reads the top-right kill feed with OCR to tell who killed whom, so you can name any player; when the player dies soon after a kill the clip ends at the death instead of running on. Also handles first-person red-box recordings. After install, ask the assistant to \"cut ZywOo's kills from this match\"; it calls csgo_cut. Requires Python 3.10+ and ffmpeg."
+  }
+}

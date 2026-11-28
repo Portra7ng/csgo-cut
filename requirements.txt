@@ -1,0 +1,4 @@
+# 转播 OCR 必需
+rapidocr>=3.0
+numpy
+pillow

@@ -1,0 +1,13 @@
+- insert:
+    - id: csgo-cut
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: csgo
+        transport: stdio
+        # 这两行要指向你 clone 下来的位置
+        command: 'D:\Miniconda3\python.exe'
+        args:
+          - 'G:\vdcut\06-工具库\csgo-cut\mcp_server.py'
+        env:
+          PYTHONIOENCODING: utf-8
+        failOnStartupError: true

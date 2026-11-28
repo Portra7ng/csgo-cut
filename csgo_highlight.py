@@ -1,0 +1,183 @@
+# -*- coding: utf-8 -*-
+"""CS2 击杀集锦命令行入口。
+
+    python csgo_highlight.py run 录播.mp4 --player ZywOo
+    python csgo_highlight.py scan 录播.mp4 --job jobs/xxx
+    python csgo_highlight.py plan --job jobs/xxx --player NiKo
+    python csgo_highlight.py cut  --job jobs/xxx
+
+转播模式（默认，给了 --player）：OCR 右上角击杀提示，谁杀谁一清二楚。
+本人视角模式（--mode pov）：认击杀提示的红框，不需要选手名。
+"""
+import argparse
+import json
+import os
+import sys
+from datetime import date
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from lib import feed, render, util
+
+
+VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm")
+
+
+def pick_video(src):
+    if os.path.isfile(src):
+        return src
+    vids = sorted(os.path.join(src, f) for f in os.listdir(src)
+                  if f.lower().endswith(VIDEO_EXT))
+    if len(vids) == 1:
+        return vids[0]
+    if not vids:
+        raise SystemExit("这个文件夹里没有视频：%s" % src)
+    raise SystemExit("文件夹里有 %d 个视频，请指定具体文件：%s"
+                     % (len(vids), "、".join(os.path.basename(v) for v in vids[:6])))
+
+
+def default_job(video):
+    stem = os.path.splitext(os.path.basename(video))[0]
+    tag = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in stem)[:60]
+    return os.path.join(HERE, "jobs", "%s-%s" % (date.today().isoformat(), tag))
+
+
+def ensure_dirs(job):
+    for d in ("recon", "out"):
+        os.makedirs(os.path.join(job, d), exist_ok=True)
+
+
+def cmd_scan(a):
+    a.video = pick_video(a.video)
+    job = a.job or default_job(a.video)
+    ensure_dirs(job)
+    feed.scan(a.video, job, roi=tuple(int(x) for x in a.roi.split(",")),
+              fps=a.scan_fps, t0=a.start, t1=a.end)
+    meta = json.load(open(os.path.join(job, "recon", "feed_scan.json"), encoding="utf-8"))
+    roster = [r["name"] for r in meta["roster"]]
+    print("任务目录:", job)
+    print("识别到的选手（出现次数）:", "，".join(
+        "%s×%d" % (r["name"], r["count"]) for r in meta["roster"][:12]))
+    if roster:
+        print("换人重剪不用重扫，直接: csgo_highlight.py plan --job \"%s\" --player <名字>" % job)
+    return 0
+
+
+def cmd_plan(a):
+    job = a.job
+    meta_path = os.path.join(job, "recon", "feed_scan.json")
+    if not os.path.exists(meta_path):
+        raise SystemExit("还没扫描：%s" % meta_path)
+    meta = json.load(open(meta_path, encoding="utf-8"))
+    rows = feed.load_rows(job)
+    clips, kills, deaths, me = feed.plan(
+        rows, a.player, meta.get("roster"), pre=a.pre, post=a.post,
+        join=a.join, maxlen=a.maxlen, video=meta.get("video"))
+    if not clips:
+        print("没找到 %s 的击杀。看看这些名字：" % a.player,
+              "，".join(r["name"] for r in meta["roster"][:12]))
+        return 1
+    title = a.title or "%s 击杀集锦" % me["name"]
+    feed.write_spec(job, meta["video"], clips, title, fps=a.fps,
+                    width=meta["width"], height=meta["height"])
+    feed.write_report(job, me["name"], clips, deaths, title)
+    total = sum(c["t1"] - c["t0"] for c in clips)
+    print("%s：%d 段 / %d 杀 / %.1f 秒（识别为 %s）"
+          % (title, len(clips), sum(len(c["victims"]) for c in clips), total, me["name"]))
+    for i, c in enumerate(clips, 1):
+        print("  S%02d %7.2f-%7.2f  %.1fs  %s  [%s]"
+              % (i, c["t0"], c["t1"], c["t1"] - c["t0"], "、".join(c["victims"]), c["why"]))
+    return 0
+
+
+def cmd_cut(a):
+    job = a.job
+    spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
+    name = getattr(a, "out", None) or ("%s-%dp%d.mp4" % (
+        spec["meta"]["title"], spec["meta"]["height"], spec["meta"]["fps"]))
+    out = render.render(job, name, encoder=a.encoder, cq=a.cq)
+    print("成片:", out)
+    return 0
+
+
+def cmd_run(a):
+    a.video = pick_video(a.video)
+    job = a.job or default_job(a.video)
+    ensure_dirs(job)
+    mode = a.mode
+    if mode == "auto":
+        mode = "broadcast" if a.player else "pov"
+    if mode == "pov":
+        from lib import killscan, plan as povplan
+        if not a.skip_scan:
+            killscan.main(a.video, job)
+        povplan.main(job, a.fps, 1280, 960, a.title or "击杀集锦")
+        return cmd_cut(a)
+    if not a.player:
+        raise SystemExit("转播模式必须给 --player 选手名")
+    if not a.skip_scan:
+        cmd_scan(a)
+    if cmd_plan(a) != 0:
+        return 1
+    return cmd_cut(a)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="csgo_highlight", description="CS2 击杀集锦")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--job", help="任务目录（默认 jobs/<日期>-<视频名>）")
+        p.add_argument("--title", help="片名")
+        p.add_argument("--fps", type=int, default=30)
+        p.add_argument("--encoder", default="auto", choices=["auto", "nvenc", "x264"])
+        p.add_argument("--cq", type=int, default=23)
+
+    p = sub.add_parser("run", help="扫描 + 剪辑单 + 出片")
+    p.add_argument("video")
+    p.add_argument("--player", help="要剪谁的击杀（转播模式必填）")
+    p.add_argument("--mode", default="auto", choices=["auto", "broadcast", "pov"])
+    p.add_argument("--skip-scan", action="store_true")
+    p.add_argument("--scan-fps", type=float, default=1.0)
+    p.add_argument("--roi", default="1450,88,470,240", help="击杀提示区域 x,y,w,h（1080p 坐标）")
+    p.add_argument("--start", type=float, default=0.0)
+    p.add_argument("--end", type=float, default=0.0)
+    p.add_argument("--pre", type=float, default=5.0, help="击杀前留几秒")
+    p.add_argument("--post", type=float, default=3.0, help="没死时击杀后留几秒")
+    p.add_argument("--join", type=float, default=7.0, help="多近的两次击杀并成一段")
+    p.add_argument("--maxlen", type=float, default=14.0, help="单段最长秒数")
+    common(p)
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("scan", help="只扫描")
+    p.add_argument("video")
+    p.add_argument("--scan-fps", type=float, default=1.0)
+    p.add_argument("--roi", default="1450,88,470,240")
+    p.add_argument("--start", type=float, default=0.0)
+    p.add_argument("--end", type=float, default=0.0)
+    p.add_argument("--player")
+    common(p)
+    p.set_defaults(func=cmd_scan)
+
+    p = sub.add_parser("plan", help="由扫描结果出剪辑单（换人只跑这一步）")
+    p.add_argument("--player", required=True)
+    p.add_argument("--pre", type=float, default=5.0)
+    p.add_argument("--post", type=float, default=3.0)
+    p.add_argument("--join", type=float, default=7.0)
+    p.add_argument("--maxlen", type=float, default=14.0)
+    common(p)
+    p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser("cut", help="按剪辑单出片")
+    p.add_argument("--out")
+    common(p)
+    p.set_defaults(func=cmd_cut)
+
+    a = ap.parse_args(argv)
+    return a.func(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
