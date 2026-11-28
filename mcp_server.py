@@ -44,6 +44,28 @@ def _pro_scan(video, job, a):
 
 
 def tool_pro(a):
+    if a.get("all") and os.path.isdir(a["src"]):
+        from lib import collection
+        player = (a.get("player") or "").strip()
+        if not player:
+            return "合集模式也要给 player 名字。"
+        job = a.get("job") or collection.default_job(player)
+        roi = a.get("roi")
+        roi = tuple(int(x) for x in roi.split(",")) if roi else feed.ROI
+        res = collection.run(a["src"], job, player, title=a.get("title"),
+                             pre=float(a.get("pre") or 5.0),
+                             post=float(a.get("post") or 3.0),
+                             join=float(a.get("join") or 7.0),
+                             maxlen=float(a.get("maxlen") or 14.0),
+                             scan_fps=float(a.get("scan_fps") or 1.0),
+                             roi=roi, encoder=a.get("encoder") or "auto")
+        lines = ["%s：%d 段 / %.1f 秒 → %s" % (
+            a.get("title") or "%s 击杀合集" % player,
+            res["clips"], res["seconds"], res["out"])]
+        for s0 in res["summary"]:
+            lines.append("  %-50s %2d 段 / %2d 杀" % (
+                os.path.basename(s0["video"])[:50], s0["clips"], s0["kills"]))
+        return "\n".join(lines)
     video = _video(a["src"], latest=bool(a.get("latest")),
                    min_minutes=float(a.get("min_length") or 5.0))
     job = _job(video, a.get("job"))
@@ -126,6 +148,8 @@ TOOLS = [
                 "roi": {"type": "string",
                         "description": "击杀提示区域 x,y,w,h（1080p 坐标），默认 1450,88,470,240"},
                 "encoder": {"type": "string", "enum": ["auto", "nvenc", "x264"]},
+                "all": {"type": "boolean",
+                        "description": "合集模式：src 是文件夹时，把里面所有原始录像里他的击杀剪成一条长片"},
                 "latest": {"type": "boolean",
                            "description": "src 是文件夹时，取里面最新的新录像（下载完直接剪）"},
                 "min_length": {"type": "number",
@@ -180,7 +204,7 @@ def main():
         if method == "initialize":
             reply(rid, {"protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "csgo-cut", "version": "2.3.1"}})
+                        "serverInfo": {"name": "csgo-cut", "version": "2.4.0"}})
         elif method == "notifications/initialized":
             continue
         elif method == "tools/list":

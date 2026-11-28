@@ -96,6 +96,18 @@ def cmd_cut(a):
 
 def cmd_pro(a):
     """剪职业选手：转播录像 + 名字 → OCR 认击杀提示。"""
+    if getattr(a, "all", False):
+        if not os.path.isdir(a.video):
+            raise SystemExit("--all 要给一个装录像的文件夹")
+        from lib import collection
+        job = a.job or collection.default_job(a.player)
+        res = collection.run(
+            a.video, job, a.player, title=a.title, pre=a.pre, post=a.post,
+            join=a.join, maxlen=a.maxlen, scan_fps=a.scan_fps,
+            roi=tuple(int(x) for x in a.roi.split(",")), encoder=a.encoder)
+        print("成片:", res["out"])
+        print("共 %d 段 / %.1f 秒" % (res["clips"], res["seconds"]))
+        return 0
     a.video = pick_video(a.video, latest=getattr(a, "latest", False),
                          min_minutes=getattr(a, "min_length", 5.0))
     job = a.job or default_job(a.video)
@@ -137,6 +149,8 @@ def main(argv=None):
     p.add_argument("--player", required=True, help="选手名，例如 ZywOo / NiKo")
     p.add_argument("--latest", action="store_true",
                    help="给文件夹时取里面最新的视频（下载完直接跑）")
+    p.add_argument("--all", action="store_true",
+                   help="合集模式：把文件夹里所有原始录像里他的击杀剪成一条长片")
     p.add_argument("--min-length", type=float, default=5.0,
                    help="文件夹模式下，短于这个分钟数的片子当作剪过的成片跳过（默认 5，0=不过滤）")
     p.add_argument("--skip-scan", action="store_true", help="沿用已有扫描（换人重剪时用）")
