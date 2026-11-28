@@ -140,7 +140,7 @@ def main(argv=None):
         p.add_argument("--title", help="片名")
         p.add_argument("--fps", type=int, default=30)
         p.add_argument("--encoder", default="auto", choices=["auto", "nvenc", "x264"])
-        p.add_argument("--cq", type=int, default=23)
+        p.add_argument("--cq", type=int, default=26, help="NVENC 画质，越小越好；x264 用固定 crf 20")
 
     p = sub.add_parser("pro", help="剪职业选手：转播录像 + 选手名")
     p.add_argument("video", help="转播录像，或只装了一个视频的文件夹")

@@ -18,10 +18,11 @@ def _has_encoder(name):
 
 
 def _nvenc_works():
+    # 注意：NVENC 有最小分辨率限制（约 145x49），用 64x64 试会永远失败
     if not _has_encoder("h264_nvenc"):
         return False
     p = subprocess.run([util.FFMPEG, "-hide_banner", "-v", "error", "-f", "lavfi",
-                        "-i", "color=black:s=64x64:d=0.1", "-c:v", "h264_nvenc",
+                        "-i", "color=black:s=256x256:d=0.1", "-c:v", "h264_nvenc",
                         "-f", "null", "-"], capture_output=True)
     return p.returncode == 0
 
@@ -64,7 +65,7 @@ def resolve_src(job, src, killscan):
     raise SystemExit("找不到素材：%s" % src)
 
 
-def render(job, out_name, encoder="auto", cq=23):
+def render(job, out_name, encoder="auto", cq=26):
     spec = json.load(open(os.path.join(job, "spec.json"), encoding="utf-8"))
     meta = spec["meta"]
     fps = int(meta.get("fps") or 30)
@@ -79,14 +80,17 @@ def render(job, out_name, encoder="auto", cq=23):
 
     enc = pick_encoder(encoder)
     cmd = [util.FFMPEG, "-nostdin", "-hide_banner", "-v", "warning", "-stats", "-y"]
+    first = util.probe(resolve_src(job, shots[0]["src"], killscan))
+    same = (first["width"] == W and first["height"] == H)
     chains = []
     for i, sh in enumerate(shots):
         src = resolve_src(job, sh["src"], killscan)
         t0 = float(sh.get("in") or 0)
         dur = float(sh["dur"])
         cmd += ["-ss", "%.3f" % t0, "-t", "%.3f" % dur, "-i", src]
-        chains.append("[%d:v]fps=%d,scale=%d:%d:flags=lanczos,setsar=1,setpts=PTS-STARTPTS[v%d]"
-                      % (i, fps, W, H, i))
+        scale = "" if same else "scale=%d:%d:flags=lanczos," % (W, H)
+        chains.append("[%d:v]fps=%d,%ssetsar=1,setpts=PTS-STARTPTS[v%d]"
+                      % (i, fps, scale, i))
         chains.append("[%d:a]aresample=48000,asetpts=PTS-STARTPTS,"
                       "afade=t=in:st=0:d=0.05,afade=t=out:st=%.3f:d=0.08[a%d]"
                       % (i, max(0.0, dur - 0.09), i))
