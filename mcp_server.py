@@ -32,20 +32,9 @@ def _job(src, job):
     return os.path.join(DEFAULT_JOB_ROOT, datetime.date.today().isoformat() + "-" + tag)
 
 
-def _video(src, latest=False):
-    """src 可以是单个文件，也可以是只装了一个视频的文件夹；latest 取最新。"""
-    if os.path.isfile(src):
-        return src
-    vids = sorted((os.path.join(src, f) for f in os.listdir(src)
-                   if f.lower().endswith(VIDEO_EXT)), key=os.path.getmtime)
-    if latest and vids:
-        return vids[-1]
-    if len(vids) == 1:
-        return vids[0]
-    if not vids:
-        raise SystemExit("这个文件夹里没有视频：%s" % src)
-    raise SystemExit("文件夹里有 %d 个视频，请指定具体文件：%s"
-                     % (len(vids), "、".join(os.path.basename(v) for v in vids[:6])))
+def _video(src, latest=False, min_minutes=5.0):
+    """src 可以是单个文件，也可以是文件夹；文件夹里自动跳过剪过的成片。"""
+    return util.pick_video(src, latest=latest, min_minutes=min_minutes)
 
 
 def _pro_scan(video, job, a):
@@ -56,7 +45,8 @@ def _pro_scan(video, job, a):
 
 
 def tool_pro(a):
-    video = _video(a["src"], latest=bool(a.get("latest")))
+    video = _video(a["src"], latest=bool(a.get("latest")),
+                   min_minutes=float(a.get("min_length") or 5.0))
     job = _job(video, a.get("job"))
     for d in ("recon", "out"):
         os.makedirs(os.path.join(job, d), exist_ok=True)
@@ -138,7 +128,9 @@ TOOLS = [
                         "description": "击杀提示区域 x,y,w,h（1080p 坐标），默认 1450,88,470,240"},
                 "encoder": {"type": "string", "enum": ["auto", "nvenc", "x264"]},
                 "latest": {"type": "boolean",
-                           "description": "src 是文件夹时，取里面最新的视频（下载完直接剪）"},
+                           "description": "src 是文件夹时，取里面最新的新录像（下载完直接剪）"},
+                "min_length": {"type": "number",
+                               "description": "文件夹模式下短于这个分钟数的片子当作剪过的成片跳过，默认 5"},
                 "no_pov": {"type": "boolean",
                            "description": "不筛视角：导播没给到本人也照剪（默认只剪画面里看得到的）"},
             },

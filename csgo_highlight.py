@@ -22,23 +22,8 @@ if HERE not in sys.path:
 from lib import feed, render, util
 
 
-VIDEO_EXT = (".mp4", ".mkv", ".mov", ".flv", ".ts", ".webm")
-
-
-def pick_video(src, latest=False):
-    """给文件就用文件；给文件夹默认要求里面只有一个视频，--latest 取最新的。"""
-    if os.path.isfile(src):
-        return src
-    vids = sorted((os.path.join(src, f) for f in os.listdir(src)
-                   if f.lower().endswith(VIDEO_EXT)), key=os.path.getmtime)
-    if latest and vids:
-        return vids[-1]
-    if len(vids) == 1:
-        return vids[0]
-    if not vids:
-        raise SystemExit("这个文件夹里没有视频：%s" % src)
-    raise SystemExit("文件夹里有 %d 个视频，请指定具体文件（或加 --latest 取最新的）：%s"
-                     % (len(vids), "、".join(os.path.basename(v) for v in vids[-6:])))
+def pick_video(src, latest=False, min_minutes=5.0):
+    return util.pick_video(src, latest=latest, min_minutes=min_minutes)
 
 
 def default_job(video):
@@ -53,7 +38,8 @@ def ensure_dirs(job):
 
 
 def cmd_scan(a):
-    a.video = pick_video(a.video, latest=getattr(a, "latest", False))
+    a.video = pick_video(a.video, latest=getattr(a, "latest", False),
+                         min_minutes=getattr(a, "min_length", 5.0))
     job = a.job or default_job(a.video)
     ensure_dirs(job)
     feed.scan(a.video, job, roi=tuple(int(x) for x in a.roi.split(",")),
@@ -110,7 +96,8 @@ def cmd_cut(a):
 
 def cmd_pro(a):
     """剪职业选手：转播录像 + 名字 → OCR 认击杀提示。"""
-    a.video = pick_video(a.video, latest=getattr(a, "latest", False))
+    a.video = pick_video(a.video, latest=getattr(a, "latest", False),
+                         min_minutes=getattr(a, "min_length", 5.0))
     job = a.job or default_job(a.video)
     ensure_dirs(job)
     if not a.player:
@@ -150,6 +137,8 @@ def main(argv=None):
     p.add_argument("--player", required=True, help="选手名，例如 ZywOo / NiKo")
     p.add_argument("--latest", action="store_true",
                    help="给文件夹时取里面最新的视频（下载完直接跑）")
+    p.add_argument("--min-length", type=float, default=5.0,
+                   help="文件夹模式下，短于这个分钟数的片子当作剪过的成片跳过（默认 5，0=不过滤）")
     p.add_argument("--skip-scan", action="store_true", help="沿用已有扫描（换人重剪时用）")
     p.add_argument("--scan-fps", type=float, default=1.0)
     p.add_argument("--roi", default="1450,88,470,240", help="击杀提示区域 x,y,w,h（1080p 坐标）")

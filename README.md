@@ -14,11 +14,14 @@
 你只需要把录像下载下来：
 
 1. 录像丢进任意文件夹（B 站、Twitch、录屏都行）。
-2. 一条命令，`--latest` 自动挑文件夹里最新的那个：
+2. 一条命令，`--latest` 自动挑文件夹里**最新的新录像**：
 
    ```bash
    python csgo_highlight.py pro "D:/b站download/Download" --latest --player ZywOo
    ```
+
+   文件夹里留着以前剪好的成片也没关系：名字里带「集锦 / 高光 / 混剪 / highlight」
+   的直接跳过，短于 `--min-length`（默认 5 分钟）的也跳过，不会拿自己的旧片再剪一遍。
 
 3. 成片在 `jobs/<日期>-<视频名>/out/<片名>-1080p30.mp4`，击杀清单在同目录 `recon/kills.md`。
 
